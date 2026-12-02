@@ -83,10 +83,11 @@ FarMe supports **Sustainable Development Goal 2: Zero Hunger** by promoting awar
 | | Feature | What it does |
 |:---:|---|---|
 | 🏡 | **Interactive Home** | An animated farm scene (barn, windmill, mailbox) that doubles as your navigation. Click a landmark to go there. |
-| 🧑‍🌾 | **Fields & Planting Grid** | Create fields with a name, soil type, dimensions and map location, then plant crops square by square. Mix as many crops as you like. |
+| 🧑‍🌾 | **Fields & Planting Grid** | Create fields with a name, soil type, dimensions and map location, then plant crops square by square, or drag across the grid to plant a whole area at once. Zoom the grid in and out to fit your farm. Mix as many crops as you like. |
 | 🛡️ | **Smart Planting** | Occupied squares are protected, plants have spacing rules, and you get warnings when conditions (soil, season, temperature) aren't ideal. |
+| 🪴 | **Trowel Tool** | Select, move, harvest or remove plants in groups. Press Esc to back out one step at a time. |
 | 📈 | **Growth Tracking** | Estimated crop progress with soil-based growth calculations, from seedling to ready-to-harvest. |
-| 💧 | **Watering & Harvest Records** | Log every watering and harvest, then review them in organized history lists. |
+| 💧 | **Watering & Harvest Records** | Water plants with the watering can, one at a time or by dragging across an area (only plants that need water get watered). Log every watering and harvest, then review them in organized history lists. |
 | 📚 | **Crop Library** | Searchable, filterable crops with growing conditions and maturity info. |
 | 📓 | **Farm Journal** | Notes and observations attached to your fields, so nothing gets forgotten. |
 | 🌦️ | **Live Weather & Season** | Current temperature and conditions for each field's location, plus the current season. |
@@ -152,7 +153,7 @@ FarMe ships with **10 Philippine crops**, each with soil, season and temperature
 
 <p align="center">
   <img src="docs/screenshots/farm.jpg" alt="Farm page" width="100%">
-  <br><sub><b>Farm:</b> your fields, weather, reminders and planting grid in one view</sub>
+  <br><sub><b>Farm:</b> your fields, weather, reminders and planting grid in one view, with zoom controls, a watering can and a trowel</sub>
 </p>
 
 <details>
@@ -190,7 +191,7 @@ FarMe's farm-inspired look is built to be easy to learn and hard to get wrong. E
 | Page | Design focus |
 |---|---|
 | 🏡 **Home** | Visual consistency and a welcoming scene that makes the system approachable |
-| 🧑‍🌾 **Farm** | Clear visual hierarchy and well-organized information, so everything is easy to find |
+| 🧑‍🌾 **Farm** | Clear visual hierarchy and well-organized information, plus zoom controls and Esc to back out, so everything is easy to find and hard to get stuck |
 | 📐 **Plot management** | Consistent, clear controls that put the user in charge |
 | 🌱 **Crop selection** | Options shown up front, error prevention, and instant feedback |
 | 📚 **Library** | Fast navigation with search and filters |
@@ -253,7 +254,7 @@ FarMe/
 │       │                        # login, register, forgot/reset-password
 │       ├── components/          # sprout chat, avatar studio, BGM player, shared UI
 │       ├── services/farmeApi.js # API + weather + geocoding calls
-│       ├── utils/               # watering logic, notifications, sfx, chat context
+│       ├── utils/               # watering logic, notifications, sfx, chat context, skeleton count
 │       └── data/crops.jsx
 └── backend/
     └── app/
