@@ -9,6 +9,7 @@ import ResetPassword from "./pages/reset-password/reset-password";
 import Settings from "./pages/settings/settings";
 import BgmPlayer from "./components/BgmPlayer";
 import { getUser } from "./services/farmeApi";
+import { getCachedSlotCount, clearCachedSlotCount } from "./utils/slotCount";
 
 const PUBLIC_PAGES = [
   "/login",
@@ -18,13 +19,25 @@ const PUBLIC_PAGES = [
 ];
 
 function PageSkeleton() {
+  const count = getCachedSlotCount();
   return (
     <div className="min-h-screen bg-[#F1E7D2] p-3 sm:p-5 flex flex-col gap-4" aria-busy="true">
       <span className="sr-only">Loading</span>
       <span className="fm-bone" aria-hidden="true" style={{ height: "2.25rem", width: "12rem" }} />
       <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))" }}>
-        {[0, 1, 2].map((i) => (
-          <span key={i} className="fm-bone" aria-hidden="true" style={{ height: "11rem" }} />
+        {Array.from({ length: count }, (_, i) => (
+          <div
+            key={i}
+            aria-hidden="true"
+            className="bg-white border-[3px] border-[#202808] rounded-xl overflow-hidden"
+          >
+            <span className="fm-bone fm-bone--thumb" />
+            <div className="p-3 flex flex-col gap-2">
+              <span className="fm-bone fm-bone--title" />
+              <span className="fm-bone fm-bone--line" />
+              <span className="fm-bone fm-bone--line" style={{ width: "55%" }} />
+            </div>
+          </div>
         ))}
       </div>
     </div>
@@ -43,7 +56,10 @@ const wasSignedIn = () => {
 const rememberSignedIn = (on) => {
   try {
     if (on) sessionStorage.setItem(AUTH_KEY, "1");
-    else sessionStorage.removeItem(AUTH_KEY);
+    else {
+      sessionStorage.removeItem(AUTH_KEY);
+      clearCachedSlotCount();
+    }
   } catch {
     
   }
