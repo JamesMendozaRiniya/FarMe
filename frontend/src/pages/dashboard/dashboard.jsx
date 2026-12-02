@@ -15,6 +15,9 @@ import {
   Info,
   Check,
   CheckCheck,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
 } from "lucide-react";
 import "./dashboard.css";
 import {
@@ -63,6 +66,7 @@ import {
   plantOverdue,
   wateringInterval,
 } from "../../utils/watering";
+import { getCachedSlotCount, setCachedSlotCount } from "../../utils/slotCount";
 
 import dashboardNotif from "../../assets/dashboard-notif.png";
 import dashboardEmpty from "../../assets/dashboard-empty-state.png";
@@ -108,6 +112,33 @@ const CELL = 30;
 const TROWEL_SIZE = 44; 
 const TROWEL_TIP = { x: 4, y: 4 }; 
 const MAX_PREVIEW = 1460; 
+const MIN_ZOOM = 0.2;
+const MAX_ZOOM = 3;
+const FIT_HEIGHT = 430; 
+function WateringCanIcon({ size = 24, color = "currentColor", strokeWidth = 2 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ display: "block" }}
+    >
+      <path d="M7 10h10v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z" />
+      <path d="M7 15 4 8" />
+      <path d="M2.4 8.7 5.6 7.3" />
+      <path d="M17 11.5h1.5a2.5 2.5 0 0 1 2.5 2.5v.5a2.5 2.5 0 0 1-2.5 2.5H17" />
+      <path d="M9.5 10c0-2.2 5-2.2 5 0" />
+      <path d="M1.5 12.5v.01M3 14.5v.01M1.5 16.5v.01" />
+    </svg>
+  );
+}
+const clampZoom = (z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(z * 100) / 100));
 
 const PINE = "#202808";
 const KOMBU = "#33432B";
@@ -1435,7 +1466,30 @@ function PlotGrid({
   const svgRef = useRef(null);
   const startRef = useRef(null);
   const [box, setBox] = useState(null);
-  const canDrag = tool === "trowel" && carry.length === 0;
+  const planting = !!brush && !tool;
+  const watering = tool === "water";
+  const canDrag = (tool === "trowel" && carry.length === 0) || watering || planting;
+  const wrapRef = useRef(null);
+  const [zoom, setZoom] = useState(1);
+  const zoomBy = (factor) => setZoom((z) => clampZoom(z * factor));
+  const fitAll = () => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const w = Math.max(80, el.clientWidth - 16);
+    setZoom(clampZoom(Math.min(w / (cols * CELL), FIT_HEIGHT / (rows * CELL), 2)));
+    el.scrollTo?.({ top: 0, left: 0 });
+  };
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const onWheel = (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      setZoom((z) => clampZoom(z * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
   const cellAt = (e) => {
     const r = svgRef.current.getBoundingClientRect();
     const x = ((e.clientX - r.left) / r.width) * cols * CELL;
@@ -1457,27 +1511,33 @@ function PlotGrid({
         onBox(start, end, e.shiftKey || e.ctrlKey || e.metaKey);
     };
     const cancel = () => setBox(null);
+    const esc = (e) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setBox(null);
+    };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", esc, true);
     return () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", esc, true);
     };
     
   }, [dragging]);
   
   const [ptr, setPtr] = useState(null);
   const [hoverCell, setHoverCell] = useState(null);
-  const planting = !!brush && !tool;
   const moving =
     tool === "trowel"
       ? carry.length
         ? carry
         : [...plantMap.values()].filter((p) => picked.includes(p.id))
       : [];
-  const hovering = planting || moving.length > 0;
+  const hovering = planting || watering || moving.length > 0;
   useEffect(() => {
     if (!hovering) setHoverCell(null);
   }, [hovering]);
@@ -1497,6 +1557,15 @@ function PlotGrid({
     } else if ((e.key === "Enter" || e.key === " ") && selected) {
       e.preventDefault();
       onActivate(selected);
+    } else if (e.key === "+" || e.key === "=") {
+      e.preventDefault();
+      zoomBy(1.25);
+    } else if (e.key === "-" || e.key === "_") {
+      e.preventDefault();
+      zoomBy(1 / 1.25);
+    } else if (e.key === "0") {
+      e.preventDefault();
+      setZoom(1);
     }
   };
 
@@ -1730,6 +1799,23 @@ function PlotGrid({
       </g>
     );
   }
+  const hoverPlant = hoverCell ? plantMap.get(`${hoverCell.row}-${hoverCell.col}`) : null;
+  const waterGhost =
+    watering && hoverCell ? (
+      <rect
+        x={hoverCell.col * CELL + 1}
+        y={hoverCell.row * CELL + 1}
+        width={CELL - 2}
+        height={CELL - 2}
+        rx={5}
+        fill="rgba(74,144,194,0.25)"
+        stroke={hoverPlant && plantNeedsWater(hoverPlant, now) ? "#4A90C2" : "#8E8E8E"}
+        strokeWidth={2.5}
+        strokeDasharray="4 3"
+        pointerEvents="none"
+        aria-hidden="true"
+      />
+    ) : null;
   const brushCrop = planting ? cropByKey(brush) : null;
   const hoverTaken = !!(hoverCell && plantMap.get(`${hoverCell.row}-${hoverCell.col}`));
   const ghost =
@@ -1774,8 +1860,85 @@ function PlotGrid({
       </g>
     ) : null;
 
+  const zoomBtn =
+    "fm-btn fm-btn--light !min-h-[36px] !w-9 !px-0 flex items-center justify-center";
+  const boxCells = [];
+  if (box && box.start && planting) {
+    const r1 = Math.min(box.start.row, box.end.row);
+    const r2 = Math.max(box.start.row, box.end.row);
+    const c1 = Math.min(box.start.col, box.end.col);
+    const c2 = Math.max(box.start.col, box.end.col);
+    const crop = cropByKey(brush);
+    for (let r = r1; r <= r2; r++)
+      for (let c = c1; c <= c2; c++)
+        if (!plantMap.has(`${r}-${c}`))
+          boxCells.push(
+            <text
+              key={`bx-${r}-${c}`}
+              x={c * CELL + CELL / 2}
+              y={r * CELL + CELL / 2 + 6}
+              textAnchor="middle"
+              fontSize="18"
+              opacity={0.55}
+              pointerEvents="none"
+            >
+              {crop.emoji}
+            </text>,
+          );
+  }
+  const boxFill = watering
+    ? "rgba(74,144,194,0.25)"
+    : planting
+      ? "rgba(51,67,43,0.18)"
+      : "rgba(196,134,109,0.28)";
+
   return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2 mb-2" role="group" aria-label="Zoom the grid">
+        <button
+          type="button"
+          onClick={() => zoomBy(1 / 1.25)}
+          disabled={zoom <= MIN_ZOOM}
+          aria-label="Zoom out"
+          title="Zoom out (-)"
+          className={zoomBtn}
+        >
+          <ZoomOut size={16} aria-hidden="true" />
+        </button>
+        <span className="text-sm font-bold w-12 text-center" aria-live="polite">
+          {Math.round(zoom * 100)}%
+        </span>
+        <button
+          type="button"
+          onClick={() => zoomBy(1.25)}
+          disabled={zoom >= MAX_ZOOM}
+          aria-label="Zoom in"
+          title="Zoom in (+)"
+          className={zoomBtn}
+        >
+          <ZoomIn size={16} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={fitAll}
+          title="Fit the whole farm on screen"
+          className="fm-btn fm-btn--light !min-h-[36px] !px-3 !text-xs flex items-center gap-1"
+        >
+          <Maximize2 size={14} aria-hidden="true" /> Fit farm
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom(1)}
+          disabled={zoom === 1}
+          title="Back to 100% (0)"
+          className="fm-btn fm-btn--light !min-h-[36px] !px-3 !text-xs"
+        >
+          100%
+        </button>
+        <span className="text-xs hidden sm:inline">Ctrl + scroll also zooms</span>
+      </div>
     <div
+      ref={wrapRef}
       className={`overflow-auto rounded-xl border-[3px] border-[#202808] bg-[#A66F57] p-2`}
       style={{ maxHeight: 460 }}
       onPointerMove={(e) =>
@@ -1785,8 +1948,8 @@ function PlotGrid({
     >
       <svg
         ref={svgRef}
-        width={cols * CELL}
-        height={rows * CELL}
+        width={cols * CELL * zoom}
+        height={rows * CELL * zoom}
         viewBox={`0 0 ${cols * CELL} ${rows * CELL}`}
         style={{
           display: "block",
@@ -1813,13 +1976,15 @@ function PlotGrid({
         {selCircle}
         {ghost}
         {moveGhost}
+        {waterGhost}
+        {boxCells}
         {box && box.start && (
           <rect
             x={Math.min(box.start.col, box.end.col) * CELL}
             y={Math.min(box.start.row, box.end.row) * CELL}
             width={(Math.abs(box.end.col - box.start.col) + 1) * CELL}
             height={(Math.abs(box.end.row - box.start.row) + 1) * CELL}
-            fill="rgba(196,134,109,0.28)"
+            fill={boxFill}
             stroke={PINE}
             strokeWidth={2}
             strokeDasharray="5 3"
@@ -1839,12 +2004,26 @@ function PlotGrid({
             pointerEvents: "none",
           }}
         >
-          <img
-            src={trowelImg}
-            alt=""
-            draggable={false}
-            style={{ display: "block", width: TROWEL_SIZE, height: "auto" }}
-          />
+          {watering ? (
+            <div
+              style={{
+                width: TROWEL_SIZE,
+                height: TROWEL_SIZE,
+                display: "flex",
+                alignItems: "flex-end",
+                justifyContent: "flex-start",
+              }}
+            >
+              <WateringCanIcon size={34} color="#4A90C2" strokeWidth={2.2} />
+            </div>
+          ) : (
+            <img
+              src={trowelImg}
+              alt=""
+              draggable={false}
+              style={{ display: "block", width: TROWEL_SIZE, height: "auto" }}
+            />
+          )}
           {carry.length > 0 && (
             <span style={{ position: "absolute", left: TROWEL_SIZE - 8, top: -10, fontSize: 22 }}>
               {cropByKey(carry[0].cropKey).emoji}
@@ -1855,6 +2034,7 @@ function PlotGrid({
           )}
         </div>
       )}
+    </div>
     </div>
   );
 }
@@ -1965,6 +2145,8 @@ export default function FarMeDashboard() {
     return () => clearTimeout(t);
   }, []);
   const ready = loaded;
+  const [skeletonCount] = useState(getCachedSlotCount);
+  const loadOkRef = useRef(false);
   const [openId, setOpenId] = useState(null);
   const [editingId, setEditingId] = useState(null); 
   const [renameText, setRenameText] = useState(""); 
@@ -1993,7 +2175,7 @@ export default function FarMeDashboard() {
   const [playing, setPlaying] = useState(false);
   const [notice, setNotice] = useState(null); 
   const plantingCellsRef = useRef(new Set()); 
-  const wateringRef = useRef(false);
+  const wateringRef = useRef(new Set());
 
 
   const showError = (error, fallback, title = "Something went wrong") => {
@@ -2013,6 +2195,7 @@ export default function FarMeDashboard() {
     async function loadDashboard() {
       try {
         const data = await getSlots();
+        loadOkRef.current = true;
         setSlots(data);
       } catch (error) {
         console.error("Failed to load slots:", error);
@@ -2024,6 +2207,10 @@ export default function FarMeDashboard() {
 
     loadDashboard();
   }, []);
+
+  useEffect(() => {
+    if (loaded && loadOkRef.current) setCachedSlotCount(slots.length);
+  }, [loaded, slots.length]);
 
   useEffect(() => {
     if (!playing) return;
@@ -2087,17 +2274,24 @@ export default function FarMeDashboard() {
     return () => clearTimeout(t);
   }, [toolMsg]);
   
+  const modalOpen = !!(
+    notice || spaceWarn || soilWarn || blocked || confirm || toDelete || harvesting ||
+    showAdd || showEdit || pendingEdit || flow
+  );
   useEffect(() => {
-    if (!tool) return;
+    if (!tool && !brush) return;
     const onKey = (e) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || modalOpen) return;
+      if (e.target?.closest?.("input, textarea, select, [aria-expanded='true']")) return;
       if (carry.length) setCarry([]);
       else if (picked.length) setPicked([]);
-      else setTool(null);
+      else if (tool) setTool(null);
+      else setBrush(null);
+      setToolMsg("");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [tool, carry, picked]);
+  }, [tool, brush, carry, picked, modalOpen]);
 
   const updateSlot = (id, fn) => setSlots((all) => all.map((s) => (s.id === id ? fn(s) : s)));
   const uniqueName = (base) => {
@@ -2228,6 +2422,7 @@ export default function FarMeDashboard() {
     const here = plantMap.get(`${cell.row}-${cell.col}`);
 
     if (tool === "trowel") return trowelClick(cell, here);
+    if (tool === "water") return waterClick(here);
     if (!brush) return;
     if (here) {
       return setNotice({
@@ -2246,7 +2441,7 @@ export default function FarMeDashboard() {
     return plantAt(cell);
   };
 
-  const plantAt = async (cell) => {
+  const plantAt = async (cell, quiet = false) => {
     const cellKey = `${slot.id}-${cell.row}-${cell.col}`;
     if (plantingCellsRef.current.has(cellKey)) return;
     plantingCellsRef.current.add(cellKey);
@@ -2269,7 +2464,7 @@ export default function FarMeDashboard() {
       ...s,
       plants: [...s.plants, temporaryPlant],
     }));
-    sfx.plant();
+    if (!quiet) sfx.plant();
 
     try {
       const newPlant = await createPlantAPI(targetSlotId, {
@@ -2299,6 +2494,136 @@ export default function FarMeDashboard() {
     }
   };
 
+
+  const boxBounds = (a, b) => ({
+    r1: Math.min(a.row, b.row),
+    r2: Math.max(a.row, b.row),
+    c1: Math.min(a.col, b.col),
+    c2: Math.max(a.col, b.col),
+  });
+
+  const plantBox = (a, b) => {
+    if (!slot || !brush || tool) return;
+    const { r1, r2, c1, c2 } = boxBounds(a, b);
+    const cells = [];
+    for (let row = r1; row <= r2; row++)
+      for (let col = c1; col <= c2; col++)
+        if (!plantMap.has(`${row}-${col}`) && !plantingCellsRef.current.has(`${slot.id}-${row}-${col}`))
+          cells.push({ row, col });
+    if (!cells.length) {
+      return setNotice({
+        title: "Nothing to plant there",
+        lines: ["Every square you dragged across already has a plant.", "Drag over empty squares to plant them."],
+      });
+    }
+    if (soilFit(cropByKey(brush), slot.soil) === "poor" && !readMuted(SOIL_WARN_KEY).includes(brush))
+      return setSoilWarn({ cells, mute: false });
+    return checkSpacingBatch(cells);
+  };
+
+  const checkSpacingBatch = (cells) => {
+    if (readMuted(SPACE_WARN_KEY).includes(brush)) return plantCells(cells);
+    const ok = [];
+    let crowded = 0;
+    let first = null;
+    cells.forEach((cell) => {
+      const virtual = {
+        ...slot,
+        plants: [...slot.plants, ...ok.map((c) => ({ row: c.row, col: c.col, cropKey: brush, plantedOn }))],
+      };
+      const issue = spacingIssue(virtual, grid.size, brush, cell, plantedOn);
+      if (issue) first = first || issue;
+      if (issue?.near) crowded++;
+      else ok.push(cell);
+    });
+    if (!first) return plantCells(cells);
+    return setSpaceWarn({ cells, ok, crowded, mute: false, ...first });
+  };
+
+  const plantCells = async (cells) => {
+    const targetSlotId = slot.id;
+    const cropKey = brush;
+    const plantingDate = plantedOn;
+    const stamp = Date.now();
+    const items = cells
+      .map((cell) => ({
+        cell,
+        key: `${targetSlotId}-${cell.row}-${cell.col}`,
+        tempId: `pending-${targetSlotId}-${cell.row}-${cell.col}-${stamp}`,
+      }))
+      .filter(({ key }) => !plantingCellsRef.current.has(key));
+    if (!items.length) return;
+    items.forEach(({ key }) => plantingCellsRef.current.add(key));
+
+    updateSlot(targetSlotId, (s) => ({
+      ...s,
+      plants: [
+        ...s.plants,
+        ...items.map(({ cell, tempId }) => ({
+          id: tempId,
+          row: cell.row,
+          col: cell.col,
+          cropKey,
+          plantedOn: plantingDate,
+          pendingSave: true,
+        })),
+      ],
+    }));
+    sfx.plant();
+
+    let firstError = null;
+    const queue = [...items];
+    const worker = async () => {
+      while (queue.length) {
+        const { cell, key, tempId } = queue.shift();
+        try {
+          const newPlant = await createPlantAPI(targetSlotId, {
+            row: cell.row,
+            col: cell.col,
+            cropKey,
+            plantedOn: plantingDate,
+          });
+          updateSlot(targetSlotId, (s) => ({
+            ...s,
+            plants: s.plants.map((p) => (p.id === tempId ? newPlant : p)),
+          }));
+        } catch (error) {
+          console.error(`Failed to plant crop at ${cell.row}, ${cell.col}:`, error);
+          firstError = firstError || error;
+          updateSlot(targetSlotId, (s) => ({
+            ...s,
+            plants: s.plants.filter((p) => p.id !== tempId),
+          }));
+        } finally {
+          plantingCellsRef.current.delete(key);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(10, items.length) }, worker));
+    if (firstError) showError(firstError, "Unable to plant crop. Please try again.", "Couldn’t plant that");
+  };
+
+  const waterClick = (here) => {
+    if (!here) return;
+    const name = cropByKey(here.cropKey).name;
+    if (here.pendingSave) return setToolMsg("Still saving that plant. Try again in a second.");
+    if (!plantNeedsWater(here, now)) return setToolMsg(`${name} doesn’t need water yet.`);
+    setToolMsg(`Watered ${name}.`);
+    return saveWatering([here.id]);
+  };
+
+  const waterBox = (a, b) => {
+    if (!slot) return;
+    const { r1, r2, c1, c2 } = boxBounds(a, b);
+    const inside = slot.plants.filter(
+      (p) => p.row >= r1 && p.row <= r2 && p.col >= c1 && p.col <= c2,
+    );
+    const thirsty = inside.filter((p) => !p.pendingSave && plantNeedsWater(p, now));
+    if (!thirsty.length)
+      return setToolMsg(inside.length ? "Those plants don’t need water yet." : "No plants in that area.");
+    setToolMsg(`Watered ${thirsty.length} plant${thirsty.length === 1 ? "" : "s"}.`);
+    return saveWatering(thirsty.map((p) => p.id));
+  };
 
   const trowelClick = (cell, here) => {
     if (carryPlants.length) return placeGroup(cell);
@@ -2400,7 +2725,13 @@ export default function FarMeDashboard() {
     setToolMsg("");
   };
   const toggleTrowel = () => {
-    setTool(tool ? null : "trowel");
+    setTool(tool === "trowel" ? null : "trowel");
+    setBrush(null);
+    clearTrowel();
+    setToolMsg("");
+  };
+  const toggleWater = () => {
+    setTool(tool === "water" ? null : "water");
     setBrush(null);
     clearTrowel();
     setToolMsg("");
@@ -2596,13 +2927,19 @@ export default function FarMeDashboard() {
   };
 
   const saveWatering = async (plantIds) => {
-    if (!slot?.id || wateringRef.current) return;
-    wateringRef.current = true;
+    if (!slot?.id) return;
+    const wanted = plantIds ? plantIds : ["__slot__"];
+    const free = wanted.filter((k) => !wateringRef.current.has(k));
+    if (!free.length) return;
+    free.forEach((k) => wateringRef.current.add(k));
+    const ids = plantIds ? free : null;
 
     const slotId = slot.id;
     const at = Date.now();
-    const only = plantIds ? new Set(plantIds) : null;
-    const before = new Map(slot.plants.map((p) => [p.id, p.lastWatered]));
+    const only = ids ? new Set(ids) : null;
+    const before = new Map(
+      slot.plants.filter((p) => !only || only.has(p.id)).map((p) => [p.id, p.lastWatered]),
+    );
     const beforeSlot = slot.lastWatered;
 
     updateSlot(slotId, (s) => ({
@@ -2613,7 +2950,7 @@ export default function FarMeDashboard() {
     sfx.water();
 
     try {
-      await logWatering(slotId, at, plantIds);
+      await logWatering(slotId, at, ids || undefined);
     } catch (error) {
       console.error("Failed to record watering:", error);
       updateSlot(slotId, (s) => ({
@@ -2623,7 +2960,7 @@ export default function FarMeDashboard() {
       }));
       showError(error, "Unable to record watering. Please try again.", "Couldn’t record watering");
     } finally {
-      wateringRef.current = false;
+      free.forEach((k) => wateringRef.current.delete(k));
     }
   };
 
@@ -2895,7 +3232,7 @@ export default function FarMeDashboard() {
               aria-busy="true"
             >
               <span className="sr-only">Loading your fields</span>
-              {[0, 1, 2].map((i) => (
+              {Array.from({ length: skeletonCount }, (_, i) => (
                 <div
                   key={i}
                   aria-hidden="true"
@@ -3071,8 +3408,8 @@ export default function FarMeDashboard() {
                 </div>
                 <p className="text-sm font-bold" aria-live="polite">
                   {brushCrop
-                    ? `${brushCrop.emoji} ${brushCrop.name} selected. Click an empty square to plant it.`
-                    : "Pick a crop above, then click empty squares to plant. You can mix as many crops as you like."}
+                    ? `${brushCrop.emoji} ${brushCrop.name} selected. Click an empty square to plant it, or drag across the grid to plant a whole area. Esc puts the seed away.`
+                    : "Pick a crop above, then click or drag across empty squares to plant. You can mix as many crops as you like."}
                 </p>
               </div>
 
@@ -3110,7 +3447,7 @@ export default function FarMeDashboard() {
                     selected={selected}
                     onSelect={setSelected}
                     onActivate={activateCell}
-                    onBox={selectBox}
+                    onBox={tool === "trowel" ? selectBox : tool === "water" ? waterBox : plantBox}
                     tool={tool}
                     carry={carryPlants}
                     picked={picked}
@@ -3128,8 +3465,16 @@ export default function FarMeDashboard() {
                       <img src={trowelImg} alt="" className="w-7 h-7 object-contain" />
                       Trowel
                     </button>
+                    <button
+                      onClick={toggleWater}
+                      aria-pressed={tool === "water"}
+                      className={`min-h-[44px] px-3 rounded-xl border-[3px] border-[#202808] font-bold flex items-center gap-2 ${tool === "water" ? "bg-[#33432B] text-[#FBF6EA] shadow-[3px_3px_0_#C4866D]" : "bg-white"}`}
+                    >
+                      <WateringCanIcon size={26} />
+                      Watering can
+                    </button>
                   </div>
-                  {tool && (
+                  {tool === "trowel" && (
                     <div className="flex flex-col gap-2 mb-3">
                       {carryPlants.length > 0 ? (
                         <div className="flex flex-wrap gap-2">
@@ -3198,11 +3543,13 @@ export default function FarMeDashboard() {
                   {(toolMsg || tool) && (
                     <p className="text-sm font-bold mb-3">
                       {toolMsg ||
-                        (carryPlants.length > 0
+                        (tool === "water"
+                          ? "Watering can ready. Click a plant to water it, or drag across the grid to water a whole area. Only plants that need water get watered. Esc puts it down."
+                          : carryPlants.length > 0
                           ? `${carryPlants.length} plant${carryPlants.length === 1 ? " is" : "s are"} on the trowel. Click a square to put ${carryPlants.length === 1 ? "it" : "them"} down. The top left plant lands where you click, and empty gaps between them are squeezed out.`
                           : picked.length > 0
                             ? `${picked.length} selected. Drag again for a new selection, hold Shift to add, or click a plant to add or remove it. Click an empty square to move them there.${pickedReady.length < picked.length ? " Only ready plants can be harvested." : ""}`
-                            : "Drag across the grid to select a group, or click plants one by one. Then move, harvest or throw them away.")}
+                            : "Drag across the grid to select a group, or click plants one by one. Then move, harvest or throw them away. Esc puts the trowel away.")}
                     </p>
                   )}
                   {!selected && <p>Click a square to plant or see details.</p>}
@@ -3480,6 +3827,12 @@ export default function FarMeDashboard() {
         <Modal title="It will need more space later" onClose={() => setSpaceWarn(null)}>
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-2">
+              {spaceWarn.cells && (
+                <p>
+                  You dragged over {spaceWarn.cells.length} squares
+                  {spaceWarn.crowded > 0 && `, and ${spaceWarn.crowded} of them would be crowded`}.
+                </p>
+              )}
               <p>
                 {brushCrop.name} is small now, but it will spread about {brushCrop.spacing} m wide in about{" "}
                 {effectiveMaturity(brushCrop, slot.soil)} days.
@@ -3512,18 +3865,33 @@ export default function FarMeDashboard() {
               <button type="button" className="fm-btn fm-btn--light" onClick={() => setSpaceWarn(null)}>
                 Cancel
               </button>
+              {spaceWarn.cells && spaceWarn.ok.length > 0 && spaceWarn.ok.length < spaceWarn.cells.length && (
+                <button
+                  type="button"
+                  className="fm-btn fm-btn--light"
+                  onClick={() => {
+                    const cells = spaceWarn.ok;
+                    if (spaceWarn.mute) muteWarn(SPACE_WARN_KEY, brush);
+                    setSpaceWarn(null);
+                    plantCells(cells);
+                  }}
+                >
+                  Skip crowded ({spaceWarn.ok.length})
+                </button>
+              )}
               <button
                 type="button"
                 className="fm-btn fm-btn--primary"
                 onClick={() => {
-                  const cell = spaceWarn.cell;
+                  const { cell, cells } = spaceWarn;
                   if (spaceWarn.mute) muteWarn(SPACE_WARN_KEY, brush);
                   setSpaceWarn(null);
-                  plantAt(cell);
+                  if (cells) plantCells(cells);
+                  else plantAt(cell);
                 }}
                 autoFocus
               >
-                Plant anyway
+                {spaceWarn.cells ? `Plant all ${spaceWarn.cells.length}` : "Plant anyway"}
               </button>
             </div>
           </div>
@@ -3553,10 +3921,11 @@ export default function FarMeDashboard() {
                 type="button"
                 className="fm-btn fm-btn--primary"
                 onClick={() => {
-                  const cell = soilWarn.cell;
+                  const { cell, cells } = soilWarn;
                   if (soilWarn.mute) muteWarn(SOIL_WARN_KEY, brush);
                   setSoilWarn(null);
-                  checkSpacing(cell);
+                  if (cells) checkSpacingBatch(cells);
+                  else checkSpacing(cell);
                 }}
                 autoFocus
               >
