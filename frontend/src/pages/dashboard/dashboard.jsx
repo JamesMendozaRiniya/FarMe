@@ -761,7 +761,6 @@ function SlotTitle({ slot }) {
   );
 }
 
-
 const LEAFLET = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4";
 let leafletPromise = null;
 function loadLeaflet() {
@@ -2573,11 +2572,22 @@ export default function FarMeDashboard() {
 
     let firstError = null;
     const queue = [...items];
+    const saveWithRetry = async (payload) => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await createPlantAPI(targetSlotId, payload);
+        } catch (error) {
+          const retryable = !error.status || error.status >= 500 || error.status === 429;
+          if (!retryable || attempt >= 2) throw error;
+          await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+        }
+      }
+    };
     const worker = async () => {
       while (queue.length) {
         const { cell, key, tempId } = queue.shift();
         try {
-          const newPlant = await createPlantAPI(targetSlotId, {
+          const newPlant = await saveWithRetry({
             row: cell.row,
             col: cell.col,
             cropKey,
@@ -2599,7 +2609,7 @@ export default function FarMeDashboard() {
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(10, items.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
     if (firstError) showError(firstError, "Unable to plant crop. Please try again.", "Couldn’t plant that");
   };
 
