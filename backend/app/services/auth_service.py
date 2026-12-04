@@ -62,8 +62,6 @@ def authenticate_user(db: Session, login: str, password: str):
 
     return user
 def request_password_reset(db: Session, email: str):
-    # Always behaves the same whether or not the email exists,
-    # so nobody can use this to find out which emails are registered.
     user = user_repository.get_user_by_email(db, email)
 
     if not user or not user.is_active:
@@ -91,8 +89,6 @@ def request_password_reset(db: Session, email: str):
         send_password_reset_email(user.email, reset_link)
 
     except Exception:
-        # Do not let an email problem change the response (it would reveal
-        # that the account exists). The real reason goes to the server log.
         logger.exception("Could not send the password reset email.")
 
 
@@ -116,6 +112,7 @@ def reset_user_password(db: Session, token: str, new_password: str):
         return False
 
     user.hashed_password = hash_password(new_password)
+    user.token_version = (user.token_version or 0) + 1
 
     password_reset_repository.mark_token_used(db, reset_record)
 

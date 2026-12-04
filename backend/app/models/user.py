@@ -22,6 +22,13 @@ class User(Base):
 
     avatar = Column(JSON, nullable=True)
 
+    token_version = Column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0"
+    )
+
     created_at = Column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

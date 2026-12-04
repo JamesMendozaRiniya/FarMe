@@ -1,13 +1,23 @@
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.dependencies import get_current_user
+from app.core.limiter import (
+    FORGOT_PASSWORD_LIMIT,
+    LOGIN_LIMIT,
+    REGISTER_LIMIT,
+    RESET_PASSWORD_LIMIT,
+    limiter
+)
 from app.core.security import (
     COOKIE_NAME,
-    create_access_token
+    create_access_token,
+    decode_access_token,
+    set_auth_cookie
 )
 from app.db.database import get_db
 from app.schemas.auth import (
@@ -17,6 +27,7 @@ from app.schemas.auth import (
     ResetPasswordRequest,
     UserResponse
 )
+from app.repositories import user_repository
 from app.services import auth_service
 from app.services.auth_service import (
     authenticate_user,
@@ -35,7 +46,9 @@ router = APIRouter(
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED
 )
+@limiter.limit(REGISTER_LIMIT)
 def register(
+    request: Request,
     data: RegisterRequest,
     db: Session = Depends(get_db)
 ):
@@ -54,7 +67,9 @@ def register(
     "/login",
     response_model=UserResponse
 )
+@limiter.limit(LOGIN_LIMIT)
 def login(
+    request: Request,
     data: LoginRequest,
     response: Response,
     db: Session = Depends(get_db)
@@ -71,28 +86,17 @@ def login(
             detail="Incorrect username/email or password."
         )
 
-    cookie_options = {
-        "key": COOKIE_NAME,
-        "httponly": True,
-        "secure": settings.COOKIE_SECURE,
-        "samesite": settings.COOKIE_SAMESITE,
-        "path": "/"
-    }
-
     if data.remember:
         lifetime = timedelta(days=settings.REMEMBER_ME_EXPIRE_DAYS)
-        token = create_access_token(user.id, lifetime)
-        response.set_cookie(
-            value=token,
-            max_age=int(lifetime.total_seconds()),
-            **cookie_options
+        token = create_access_token(user.id, user.token_version or 0, lifetime)
+        set_auth_cookie(
+            response,
+            token,
+            max_age=int(lifetime.total_seconds())
         )
     else:
-        token = create_access_token(user.id)
-        response.set_cookie(
-            value=token,
-            **cookie_options
-        )
+        token = create_access_token(user.id, user.token_version or 0)
+        set_auth_cookie(response, token)
 
     return user
 
@@ -108,7 +112,24 @@ def get_me(
 
 
 @router.post("/logout")
-def logout(response: Response):
+def logout(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db)
+):
+    token = request.cookies.get(COOKIE_NAME)
+
+    if token:
+        try:
+            payload = decode_access_token(token)
+            user = user_repository.get_user_by_id(db, int(payload["sub"]))
+
+            if user and payload.get("ver", 0) == (user.token_version or 0):
+                user_repository.bump_token_version(db, user)
+
+        except (jwt.InvalidTokenError, KeyError, TypeError, ValueError):
+            pass
+
     response.delete_cookie(
         key=COOKIE_NAME,
         httponly=True,
@@ -120,8 +141,11 @@ def logout(response: Response):
     return {
         "message": "Successfully logged out."
     }
+
 @router.post("/forgot-password")
+@limiter.limit(FORGOT_PASSWORD_LIMIT)
 def forgot_password(
+    request: Request,
     data: ForgotPasswordRequest,
     db: Session = Depends(get_db)
 ):
@@ -133,7 +157,9 @@ def forgot_password(
 
 
 @router.post("/reset-password")
+@limiter.limit(RESET_PASSWORD_LIMIT)
 def reset_password(
+    request: Request,
     data: ResetPasswordRequest,
     db: Session = Depends(get_db)
 ):

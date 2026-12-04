@@ -518,6 +518,22 @@
   border-radius: 0.75rem;
 }
 
+.fm-journal__text {
+  flex: 1 1 14rem;
+  overflow-wrap: anywhere;
+}
+
+.fm-journal__head > button {
+  flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+  .fm-journal__head > button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
 
 .fm-chips {
   display: flex;

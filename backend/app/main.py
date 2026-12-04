@@ -2,7 +2,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, text
 
+from slowapi.errors import RateLimitExceeded
+
 from app.core.config import settings
+from app.core.limiter import limiter, rate_limit_exceeded_handler
 from app.db.database import Base, engine
 import app.models
 from app.routers.auth import router as auth_router
@@ -21,6 +24,9 @@ app = FastAPI(
     description="Backend API for the FarMe farm management simulation",
     version="1.0.0"
 )
+
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 
 app.add_middleware(
     CORSMiddleware,
@@ -57,6 +63,14 @@ if "last_watered" not in _plant_columns:
             "UPDATE plants SET last_watered = slots.last_watered "
             "FROM slots WHERE plants.slot_id = slots.id "
             "AND slots.last_watered IS NOT NULL"
+        ))
+
+_user_columns = {c["name"] for c in inspect(engine).get_columns("users")}
+
+if "token_version" not in _user_columns:
+    with engine.begin() as connection:
+        connection.execute(text(
+            "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"
         ))
 
 

@@ -71,6 +71,19 @@ def update_user_profile(db: Session, user, update_data: dict):
         raise
 
 
+def bump_token_version(db: Session, user):
+    try:
+        user.token_version = (user.token_version or 0) + 1
+        db.commit()
+        db.refresh(user)
+
+        return user
+
+    except Exception:
+        db.rollback()
+        raise
+
+
 def delete_user(db: Session, user):
     try:
         user_id = user.id
