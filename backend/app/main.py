@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, text
 
@@ -6,7 +6,9 @@ from slowapi.errors import RateLimitExceeded
 
 from app.core.config import settings
 from app.core.limiter import limiter, rate_limit_exceeded_handler
-from app.db.database import Base, engine
+from app.db.database import Base, engine, SessionLocal
+from app.core.dependencies import get_current_user
+from app.core.chat_encryption import encrypt_legacy_chat_messages
 import app.models
 from app.routers.auth import router as auth_router
 from app.routers.slots import router as slots_router
@@ -58,8 +60,8 @@ app.add_middleware(
         settings.FRONTEND_URL
     ],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"]
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Requested-With"]
 )
 
 app.include_router(auth_router)
@@ -74,6 +76,9 @@ app.include_router(users_router)
 app.include_router(ai_router)
 
 Base.metadata.create_all(bind=engine)
+
+with SessionLocal() as _chat_db:
+    encrypt_legacy_chat_messages(_chat_db)
 
 _plant_columns = {c["name"] for c in inspect(engine).get_columns("plants")}
 
@@ -105,7 +110,7 @@ def home():
 
 
 @app.get("/db-check")
-def check_database():
+def check_database(_current_user=Depends(get_current_user)):
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))

@@ -8,6 +8,7 @@ from app.core.dependencies import get_current_user
 from app.core.limiter import AI_CHAT_LIMIT, limiter
 from app.db.database import get_db
 from app.models.chat import ChatConversation, ChatMessage
+from app.core.chat_encryption import encrypt_chat_content, decrypt_chat_content
 from app.services.ai_service import generate_ai_response
 
 logger = logging.getLogger(__name__)
@@ -73,7 +74,7 @@ async def chat(
         history = [
             {
                 "role": message.role,
-                "content": message.content
+                "content": decrypt_chat_content(message.content)
             }
             for message in previous_messages
         ]
@@ -89,12 +90,12 @@ async def chat(
             ChatMessage(
                 conversation_id=conversation.id,
                 role="user",
-                content=data.message
+                content=encrypt_chat_content(data.message)
             ),
             ChatMessage(
                 conversation_id=conversation.id,
                 role="assistant",
-                content=response
+                content=encrypt_chat_content(response)
             )
         ])
 
