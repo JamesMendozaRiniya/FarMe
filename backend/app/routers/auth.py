@@ -74,11 +74,10 @@ def login(
     response: Response,
     db: Session = Depends(get_db)
 ):
-    user = authenticate_user(
-        db,
-        data.login,
-        data.password
-    )
+    try:
+        user = authenticate_user(db, data.login, data.password)
+    except ValueError as error:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error))
 
     if not user:
         raise HTTPException(
@@ -178,3 +177,20 @@ def reset_password(
     return {
         "message": "Your password has been successfully reset."
     }
+
+@router.get("/verify-email")
+def verify_email(token: str, db: Session = Depends(get_db)):
+    if not token or len(token) > 255:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid verification link.")
+    if not auth_service.verify_user_email(db, token):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This verification link is invalid, expired, or already used.")
+    return {"message": "Your email has been verified. You can now log in."}
+
+
+@router.post("/resend-verification")
+@limiter.limit("3/hour")
+def resend_verification(request: Request, data: ForgotPasswordRequest, db: Session = Depends(get_db)):
+    user = user_repository.get_user_by_email(db, str(data.email))
+    if user and user.is_active and not user.is_email_verified:
+        auth_service.issue_email_verification(db, user)
+    return {"message": "If an unverified account exists for that email, a verification link has been sent."}

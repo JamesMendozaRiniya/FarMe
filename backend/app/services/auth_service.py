@@ -10,7 +10,7 @@ from app.core.config import settings
 from app.core.security import hash_password, verify_password
 from app.repositories import password_reset_repository, user_repository
 from app.schemas.auth import RegisterRequest
-from app.services.email_service import send_password_reset_email
+from app.services.email_service import send_password_reset_email, send_email_verification_email
 
 logger = logging.getLogger(__name__)
 
@@ -42,10 +42,44 @@ def register_user(db: Session, data: RegisterRequest):
     }
 
     try:
-        return user_repository.create_user(db, user_data)
+        user = user_repository.create_user(db, user_data)
+        issue_email_verification(db, user)
+        return user
 
     except IntegrityError:
         raise ValueError("Username or email is already registered.")
+
+
+def issue_email_verification(db: Session, user):
+    user_repository.invalidate_email_verifications(db, user.id)
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
+    user_repository.create_email_verification(db, user.id, token_hash, expires_at)
+    link = f"{settings.FRONTEND_URL}/verify-email?token={token}"
+    try:
+        send_email_verification_email(user.email, link)
+    except Exception:
+        logger.exception("Could not send the email verification message.")
+
+
+def verify_user_email(db: Session, token: str):
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    record = user_repository.get_email_verification(db, token_hash)
+    if not record or record.used_at is not None:
+        return False
+    expires = record.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires <= datetime.now(timezone.utc):
+        return False
+    user = user_repository.get_user_by_id(db, record.user_id)
+    if not user or not user.is_active:
+        return False
+    user.is_email_verified = True
+    record.used_at = datetime.now(timezone.utc)
+    db.commit()
+    return True
 
 
 def authenticate_user(db: Session, login: str, password: str):
@@ -56,6 +90,9 @@ def authenticate_user(db: Session, login: str, password: str):
 
     if not user.is_active:
         return None
+
+    if not user.is_email_verified:
+        raise ValueError("Please verify your email address before logging in. Check your inbox for the verification link.")
 
     if not verify_password(password, user.hashed_password):
         return None

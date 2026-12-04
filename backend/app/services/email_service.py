@@ -257,3 +257,26 @@ def send_password_reset_email(recipient: str, reset_link: str):
         text,
         html_body
     )
+
+
+def send_email_verification_email(recipient: str, verification_link: str):
+    safe_link = html.escape(verification_link, quote=True)
+    subject = "Verify Your FarMe Email Address"
+    text = (
+        "Hello!\\n\\n"
+        "Thank you for creating a FarMe account. Verify your email address using this link:\\n\\n"
+        f"{verification_link}\\n\\n"
+        "This link expires in 24 hours. If you did not create this account, you can ignore this email.\\n\\n"
+        "FarMe Support"
+    )
+    html_body = f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Verify your FarMe email</title></head>
+<body style="margin:0;padding:32px 12px;background:#f1f2e9;font-family:Arial,sans-serif;color:#263015">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+<table role="presentation" width="100%" style="max-width:560px;background:#fffdf5;border:1px solid #dce0cd;border-radius:14px" cellpadding="0" cellspacing="0">
+<tr><td style="background:#34452b;padding:26px;text-align:center;color:white;font-size:28px;font-weight:bold">FarMe</td></tr>
+<tr><td style="padding:32px"><h1>Verify your email</h1><p>Thanks for joining FarMe. Confirm that this email address belongs to you to activate your account.</p>
+<p style="text-align:center;margin:28px"><a href="{safe_link}" style="display:inline-block;padding:14px 28px;background:#526b3d;color:white;text-decoration:none;border-radius:8px;font-weight:bold">Verify My Email</a></p>
+<p>This link expires in 24 hours. If you did not create this account, you can ignore this message.</p><p>FarMe Support</p></td></tr>
+</table></td></tr></table></body></html>"""
+    return _send_email(recipient, subject, text, html_body)
