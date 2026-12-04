@@ -1,12 +1,14 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_current_user
+from app.core.limiter import AI_CHAT_LIMIT, limiter
 from app.db.database import get_db
 from app.models.chat import ChatConversation, ChatMessage
+from app.core.chat_encryption import encrypt_chat_content, decrypt_chat_content
 from app.services.ai_service import generate_ai_response
 
 logger = logging.getLogger(__name__)
@@ -29,15 +31,17 @@ class ChatResponse(BaseModel):
 
 
 @router.post("/chat", response_model=ChatResponse)
+@limiter.limit(AI_CHAT_LIMIT)
 async def chat(
-    request: ChatRequest,
+    request: Request,
+    data: ChatRequest,
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     try:
-        if request.conversation_id is not None:
+        if data.conversation_id is not None:
             conversation = db.query(ChatConversation).filter(
-                ChatConversation.id == request.conversation_id,
+                ChatConversation.id == data.conversation_id,
                 ChatConversation.user_id == current_user.id
             ).first()
 
@@ -49,7 +53,7 @@ async def chat(
         else:
             conversation = ChatConversation(
                 user_id=current_user.id,
-                title=request.message[:150]
+                title=data.message[:150]
             )
 
             db.add(conversation)
@@ -70,15 +74,15 @@ async def chat(
         history = [
             {
                 "role": message.role,
-                "content": message.content
+                "content": decrypt_chat_content(message.content)
             }
             for message in previous_messages
         ]
 
         response = await generate_ai_response(
-            user_message=request.message,
+            user_message=data.message,
             history=history,
-            context=request.context,
+            context=data.context,
             username=current_user.username
         )
 
@@ -86,12 +90,12 @@ async def chat(
             ChatMessage(
                 conversation_id=conversation.id,
                 role="user",
-                content=request.message
+                content=encrypt_chat_content(data.message)
             ),
             ChatMessage(
                 conversation_id=conversation.id,
                 role="assistant",
-                content=response
+                content=encrypt_chat_content(response)
             )
         ])
 

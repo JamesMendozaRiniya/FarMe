@@ -19,8 +19,16 @@ class User(Base):
     hashed_password = Column(String(255), nullable=False)
 
     is_active = Column(Boolean, default=True, nullable=False)
+    is_email_verified = Column(Boolean, default=False, nullable=False, server_default="false")
 
     avatar = Column(JSON, nullable=True)
+
+    token_version = Column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0"
+    )
 
     created_at = Column(
         DateTime(timezone=True),

@@ -97,6 +97,7 @@ def update_user_password(
         )
 
     user.hashed_password = hash_password(new_password)
+    user.token_version = (user.token_version or 0) + 1
 
     db.commit()
     db.refresh(user)

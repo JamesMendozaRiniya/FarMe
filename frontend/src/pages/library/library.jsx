@@ -2064,7 +2064,7 @@ export default function FarMeLibrary() {
                   <span className="text-4xl leading-none" aria-hidden="true">
                     {jCrop ? jCrop.emoji : "📖"}
                   </span>
-                  <div className="min-w-0 flex-1">
+                  <div className="fm-journal__text min-w-0 flex-1">
                     <h2 className="font-display text-2xl font-bold leading-tight">
                       {jCrop ? `${jCrop.name} journal` : "All notes"}
                     </h2>

@@ -71,6 +71,19 @@ def update_user_profile(db: Session, user, update_data: dict):
         raise
 
 
+def bump_token_version(db: Session, user):
+    try:
+        user.token_version = (user.token_version or 0) + 1
+        db.commit()
+        db.refresh(user)
+
+        return user
+
+    except Exception:
+        db.rollback()
+        raise
+
+
 def delete_user(db: Session, user):
     try:
         user_id = user.id
@@ -133,3 +146,28 @@ def delete_user(db: Session, user):
     except Exception:
         db.rollback()
         raise
+
+
+def create_email_verification(db: Session, user_id: int, token_hash: str, expires_at):
+    from app.models.email_verification import EmailVerification
+    record = EmailVerification(user_id=user_id, token_hash=token_hash, expires_at=expires_at)
+    db.add(record)
+    db.commit()
+    return record
+
+
+def get_email_verification(db: Session, token_hash: str):
+    from app.models.email_verification import EmailVerification
+    return db.query(EmailVerification).filter(
+        EmailVerification.token_hash == token_hash
+    ).first()
+
+
+def invalidate_email_verifications(db: Session, user_id: int):
+    from datetime import datetime, timezone
+    from app.models.email_verification import EmailVerification
+    db.query(EmailVerification).filter(
+        EmailVerification.user_id == user_id,
+        EmailVerification.used_at.is_(None)
+    ).update({"used_at": datetime.now(timezone.utc)}, synchronize_session=False)
+    db.commit()

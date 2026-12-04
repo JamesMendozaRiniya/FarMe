@@ -38,4 +38,10 @@ def get_current_user(
             detail="User account not found."
         )
 
+    if payload.get("ver", 0) != (user.token_version or 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired login session."
+        )
+
     return user

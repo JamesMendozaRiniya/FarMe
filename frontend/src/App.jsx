@@ -6,6 +6,7 @@ import Register from "./pages/register/register";
 import Login from "./pages/login/login";
 import ForgotPassword from "./pages/forgot-password/forgot-password";
 import ResetPassword from "./pages/reset-password/reset-password";
+import VerifyEmail from "./pages/verify-email/verify-email";
 import Settings from "./pages/settings/settings";
 import BgmPlayer from "./components/BgmPlayer";
 import { getUser } from "./services/farmeApi";
@@ -16,6 +17,7 @@ const PUBLIC_PAGES = [
   "/register",
   "/forgot-password",
   "/reset-password",
+  "/verify-email",
 ];
 
 function PageSkeleton() {
@@ -131,6 +133,7 @@ function AppRoutes({ path, onAuth }) {
   if (path.startsWith("/login")) return <Login />;
   if (path.startsWith("/forgot-password")) return <ForgotPassword />;
   if (path.startsWith("/reset-password")) return <ResetPassword />;
+  if (path.startsWith("/verify-email")) return <VerifyEmail />;
 
   if (status === "checking") {
     return <PageSkeleton />;

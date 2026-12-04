@@ -182,10 +182,10 @@ export default function Register() {
           {status === "done" ? (
            
             <div className="fm-reg__done" role="status">
-              <h1 className="font-display text-3xl font-bold">Welcome to FarMe, {values.firstName.trim()}.</h1>
-              <p>Your account is ready. Log in to set up your first field.</p>
+              <h1 className="font-display text-3xl font-bold">Check your email, {values.firstName.trim()}.</h1>
+              <p>We sent a verification link to <strong>{values.email.trim()}</strong>. Open that email and verify your address before logging in. The link expires in 24 hours.</p>
               <a href={LOGIN_HREF} className="fm-btn fm-btn--primary fm-reg__cta">
-                Log in
+                Go to login
               </a>
             </div>
           ) : (

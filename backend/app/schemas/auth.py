@@ -123,6 +123,7 @@ class UserResponse(BaseModel):
     last_name: str
     username: str
     email: EmailStr
+    is_email_verified: bool = False
     avatar: AvatarSchema | None = None
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr

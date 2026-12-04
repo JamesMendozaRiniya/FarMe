@@ -186,6 +186,17 @@ export async function register(payload) {
   });
 }
 
+export async function verifyEmail(token) {
+  return apiRequest(`/auth/verify-email?token=${encodeURIComponent(token)}`);
+}
+
+export async function resendVerification(email) {
+  return apiRequest("/auth/resend-verification", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
 export function notifyAuthChange() {
   try {
     localStorage.setItem("fm-auth-event", String(Date.now()));

@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REMEMBER_ME_EXPIRE_DAYS: int = 30
     COOKIE_SECURE: bool = False
+    RATE_LIMIT_ENABLED: bool = True
 
     GMAIL_CLIENT_ID: str = ""
     GMAIL_CLIENT_SECRET: str = ""
