@@ -95,7 +95,7 @@ FarMe supports **Sustainable Development Goal 2: Zero Hunger** by promoting awar
 | 🤖 | **Sprout AI Assistant** | A chatbot that knows your farm and local weather, so answers are relevant to *your* plots. |
 | 🎭 | **Avatar Studio** | Design your own farmer avatar and profile. |
 | 🎵 | **Music & Sound** | Background music player and sound effects, with volume controls. |
-| 🔐 | **Secure Accounts** | Register, log in, reset your password by email, update your account, or delete it. |
+| 🔐 | **Secure Accounts** | Register with email verification, log in, reset your password by email, update your account, or delete it. Logging out or changing your password signs out old sessions everywhere, and login and chat are rate-limited against abuse. |
 
 <img src="docs/divider.svg" width="100%" alt="">
 
@@ -112,7 +112,7 @@ FarMe supports **Sustainable Development Goal 2: Zero Hunger** by promoting awar
 
 Unlike a generic chatbot, Sprout is given the context of **your** farm (your fields, crops and the live weather at each location) so it can give practical, relevant advice instead of textbook answers.
 
-- 💬 Chat-style interface with saved conversation history
+- 💬 Chat-style interface with saved conversation history, encrypted at rest
 - ⏳ Loading indicator while Sprout thinks
 - 🛟 Friendly error message if the assistant is unavailable
 - 🧠 Guardrails: Sprout won't invent weather or farm data it doesn't have
@@ -210,7 +210,7 @@ flowchart LR
     F -- "REST + HttpOnly cookie" --> B["⚡ FastAPI<br/><i>Render</i>"]
     B -- "SQLAlchemy ORM" --> D[("🐘 Supabase<br/>PostgreSQL")]
     B --> G["✨ Google Gemini<br/><i>Sprout AI</i>"]
-    B --> M["📧 Gmail API<br/><i>OAuth2 reset emails</i>"]
+    B --> M["📧 Gmail API<br/><i>OAuth2 verification + reset emails</i>"]
     F --> W["🌦️ Open-Meteo<br/><i>weather + geocoding</i>"]
     F --> L["🗺️ Leaflet + OpenStreetMap<br/><i>maps + reverse geocoding</i>"]
 ```
@@ -222,7 +222,7 @@ flowchart LR
 | 🖥️ | **Client** | Single-page React app, routed with a Netlify SPA redirect |
 | 🔌 | **Server** | Stateless FastAPI REST API |
 | 💾 | **Data** | PostgreSQL on Supabase, accessed through the SQLAlchemy ORM |
-| 🔐 | **Sessions** | JWT in an HttpOnly cookie, Argon2 password hashing |
+| 🔐 | **Sessions** | JWT in an HttpOnly cookie, Argon2 password hashing, server-side token revocation (`token_version`) |
 | 🌐 | **Integrations** | Gemini, Gmail API, Open-Meteo, OpenStreetMap |
 | ☁️ | **Deployment** | Frontend on Netlify, backend on Render |
 
@@ -236,7 +236,8 @@ flowchart LR
 | **Backend** | Python, FastAPI, Uvicorn, SQLAlchemy, Pydantic |
 | **Database** | PostgreSQL on Supabase |
 | **ORM** | SQLAlchemy: Python model classes (`User`, `Crop`, `Slot`, `Plant`, ...) map to tables, and the repositories query them without raw SQL |
-| **Auth** | JWT in an HttpOnly cookie, password hashing via `pwdlib` (Argon2), "remember me" sessions |
+| **Auth** | JWT in an HttpOnly cookie, password hashing via `pwdlib` (Argon2), "remember me" sessions, email verification, token revocation on logout and password change |
+| **Security** | `slowapi` rate limiting, security headers + CSP, strict CORS, `cryptography` (Fernet) for chat history |
 | **AI** | Google Gemini (`google-genai`) |
 | **Email** | Gmail API with OAuth2 refresh-token flow |
 | **Weather & Maps** | Open-Meteo, Nominatim, Leaflet, OpenStreetMap |
@@ -261,9 +262,10 @@ FarMe/
         ├── routers/             # auth, users, slots, plants, waterings,
         │                        # harvests, notes, notifications, crops, ai
         ├── services/            # auth, user, crop, email (Gmail API), ai (Gemini)
-        ├── repositories/        # user, crop, password reset
-        ├── models/  schemas/    # SQLAlchemy models, Pydantic schemas
-        ├── core/                # config, security, dependencies, AI prompt
+        ├── repositories/        # user, crop, password reset (email verification lives in user)
+        ├── models/  schemas/    # SQLAlchemy models (incl. email verification), Pydantic schemas
+        ├── core/                # config, security, dependencies, rate limiter,
+        │                        # chat encryption, AI prompt
         └── db/                  # database setup + crop seeding
 ```
 
@@ -277,7 +279,7 @@ Interactive docs are served by FastAPI at `/docs` when the backend is running.
 
 | Area | Endpoints |
 |---|---|
-| **Auth** | `POST /auth/register` · `/auth/login` · `/auth/logout` · `/auth/forgot-password` · `/auth/reset-password` |
+| **Auth** | `POST /auth/register` · `/auth/login` · `/auth/logout` · `/auth/forgot-password` · `/auth/reset-password` · `/auth/resend-verification` · `GET /auth/verify-email` |
 | **Users** | `GET/PATCH/DELETE /users/me` · `PATCH /users/me/email` · `PATCH /users/me/password` |
 | **Fields** | `GET/POST /slots` · `PATCH/DELETE /slots/{id}` |
 | **Plants** | `POST /slots/{id}/plants` · `POST /slots/{id}/plants/move` · `PATCH/DELETE /plants/{id}` |
@@ -291,6 +293,22 @@ Interactive docs are served by FastAPI at `/docs` when the backend is running.
 
 <img src="docs/divider.svg" width="100%" alt="">
 
+# 🔒 Security
+
+FarMe handles real accounts and chat history, so the backend is hardened on several fronts.
+
+| | Protection | How it works |
+|:---:|---|---|
+| 🚦 | **Rate limiting** | `slowapi`, per client IP: login 5/min, register 10/hr, forgot-password 5/hr, reset-password 10/hr, Sprout chat 20/min, sensitive account actions 5/min. Over the limit returns `429`. |
+| 🔑 | **Session revocation** | Every JWT carries the user's `token_version`. Logout, password reset and password change bump it, so older tokens stop working immediately. |
+| ✉️ | **Email verification** | New accounts get a 24-hour verification link and can't log in until they verify. Verification can be resent. |
+| 🛡️ | **Security headers** | `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and HSTS in production. |
+| 🌐 | **CORS** | Only your frontend origin (and localhost for development), with an explicit list of methods and headers. |
+| 🔐 | **Encrypted chat history** | Sprout conversations are encrypted with Fernet before they're stored. |
+| 🩺 | **Protected diagnostics** | `/db-check` requires a logged-in user. |
+
+<img src="docs/divider.svg" width="100%" alt="">
+
 # 🚀 Run It Locally
 
 ### 📋 Requirements
@@ -299,7 +317,7 @@ Interactive docs are served by FastAPI at `/docs` when the backend is running.
 - 🐍 **Python** 3.11+
 - 🐘 A **PostgreSQL** database (a free [Supabase](https://supabase.com) project works great)
 - ✨ A **Gemini API key** from [Google AI Studio](https://aistudio.google.com) *(for Sprout)*
-- 📧 **Gmail OAuth2 credentials** *(only needed for password-reset emails)*
+- 📧 **Gmail OAuth2 credentials** *(needed for signup verification and password-reset emails; without them new accounts can't verify their email and log in)*
 
 ### 🛠️ Setup
 
@@ -328,7 +346,10 @@ COOKIE_SECURE=false
 GEMINI_API_KEY=your_gemini_api_key
 GEMINI_MODEL=gemini-3.5-flash-lite
 
-# Password-reset emails (Gmail API, OAuth2)
+# Optional: set to false to turn off rate limiting (local testing only)
+# RATE_LIMIT_ENABLED=true
+
+# Verification + password-reset emails (Gmail API, OAuth2)
 GMAIL_CLIENT_ID=your_client_id
 GMAIL_CLIENT_SECRET=your_client_secret
 GMAIL_REFRESH_TOKEN=your_refresh_token
@@ -362,7 +383,7 @@ Open **http://localhost:5173** and start farming! 🌱
 <summary><b>📧 How to get the Gmail OAuth2 credentials</b></summary>
 <br>
 
-FarMe sends password-reset emails through the **Gmail API** (no SMTP, no third-party email service).
+FarMe sends signup-verification and password-reset emails through the **Gmail API** (no SMTP, no third-party email service).
 
 1. In [Google Cloud Console](https://console.cloud.google.com), create a project and **enable the Gmail API**.
 2. Configure the OAuth consent screen and create an **OAuth client ID** (Web application). Add `https://developers.google.com/oauthplayground` as a redirect URI.
@@ -387,6 +408,9 @@ The backend exchanges the refresh token for short-lived access tokens automatica
 
 - Set `COOKIE_SECURE=true` on the backend. The login cookie then uses `SameSite=None; Secure`, which is required because the frontend and backend live on different domains.
 - Set `FRONTEND_URL` to your Netlify URL so CORS and password-reset links point to the right place.
+- Keep `SECRET_KEY` long, private and **stable**. It signs login tokens *and* derives the chat encryption key, so changing it logs everyone out and makes saved Sprout chats unreadable.
+- Rate limits are per client IP. Make sure your host forwards the real client IP (via the proxy headers), or all users may share one limit.
+- Gmail credentials must be set in production, since signup verification depends on them.
 - `frontend/public/_redirects` makes page refreshes and deep links (like `/reset-password`) work on Netlify.
 
 <img src="docs/divider.svg" width="100%" alt="">
